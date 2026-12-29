@@ -850,3 +850,47 @@ routing, `0x18` filter mode and volume.
 
 `hs4u.py` v1.0.0 exposes this as `voice()`, `note_on()`, `note_off()` and
 `volume()`, with named constants for the waveform and filter bits.
+
+---
+
+## 22. The device clock is 1 MHz
+
+**[confirmed]** on one device. Delays and SIDs run at exactly 1 MHz, not at the
+PAL clock of 985,248 Hz. The board has a 12 MHz crystal, and 12 / 12 = 1 MHz.
+
+- **Delays:** a long stream played at 999,936 cycles per second.
+  With this library, 200 delays of 50 ms took 10.001 s calculated for 1 MHz, and
+  9.850 s calculated for the PAL clock.
+- **Pitch:** a note calculated for 1 MHz shows 440 Hz on a tuner. Calculated for
+  the PAL clock it is 1.5% too high, about 26 cents sharp.
+- The sweep in `full_drain_time()` fits as well: 985,248 cycles took 980 ms.
+
+### Playing a C64 tune
+
+`clock` is 985,248 for PAL and 1,022,730 for NTSC.
+
+- **Tempo:** a frame has to last `cycles * 1000000 / clock` device cycles. Keep the
+  distance between the writes and adjust the last delay of the frame.
+- **Pitch:** multiply the 16-bit frequency of each voice by `clock / 1000000`. That
+  can change both bytes, also when the tune writes only one of them.
+- **Envelopes** can not be converted. They are 1.5% fast compared to PAL, and 2.2%
+  slow compared to NTSC.
+
+### Commands take time
+
+Measured with dense streams:
+
+| Word | Time |
+|---|---|
+| Delay, also a zero-length one | about 1.3 us |
+| Register write | about 4.6 us |
+
+A delay counts from the end of the previous one, so a long delay hides the time of
+the words before it. Short delays don't, and the stream falls behind.
+
+- **Spacing:** a write and its delay need 5.9 us. The vendor's minimum of 4 cycles
+  is slightly too short for dense streams: on four sockets it cost about 1% of the
+  tempo. `MIN_CYCLES = 8` is long enough.
+- **Padding:** a nearly empty block has about 250 zero-length delays, together
+  about 320 us. A long delay after them hides that: 250 blocks with 20 ms each
+  took 4.999 s with the padding at the end, and 4.997 s with it at the start.

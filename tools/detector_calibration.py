@@ -92,7 +92,7 @@ def main():
         print("-" * 58)
         rows = []
         for cycles in (10000, 20000, 50000, 100000, 200000, 400000, 985248):
-            nominal = cycles / hs4u.PAL_CLOCK
+            nominal = cycles / hs4u.DEVICE_CLOCK
             _settle(hs, 3.0)
             r = hs4u.measure_delay_rate(hs, cycles=cycles, limit=6.0)
             m = r["measured_s"]

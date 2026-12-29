@@ -164,8 +164,8 @@ def run_mode_b(hs, tracker, args, patch, notes, t_end):
     note-off, delay(gap). The host pushes blocks as fast as the ring
     accepts them; the device's own delta-timed execution provides all
     pacing, so the engine never idles while music is pending."""
-    hold_cycles = int(args.hold * hs4u.PAL_CLOCK)
-    gap_cycles = int(args.gap * hs4u.PAL_CLOCK)
+    hold_cycles = int(args.hold * hs4u.DEVICE_CLOCK)
+    gap_cycles = int(args.gap * hs4u.DEVICE_CLOCK)
     i = 0
     while time.perf_counter() < t_end:
         freq = hs4u.freq_for_hz(midi.midi_note_to_hz(notes[i % len(notes)]))
