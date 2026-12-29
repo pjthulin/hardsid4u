@@ -1042,7 +1042,7 @@ class MidiToSid:
         # stopped executing entirely. A delay probe distinguishes them:
         # it puts ~8.5s of pure delay in the ring and watches whether the
         # device actually takes that long to consume it.
-        # Use the calibrated engine_executing() (100000 cycles, ~101ms)
+        # Use the calibrated engine_executing() (100000 cycles, 100ms)
         # and NOTHING heavier. This used to call measure_delay_rate() AND
         # delta_probe(); the latter injects 128 x 0xFFFF delays - about
         # 8.5 SECONDS of content - into a live performance's ring. During

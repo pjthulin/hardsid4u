@@ -46,7 +46,7 @@ Usage
         hs.reg(0, 0x18, 0x0F)           # volume
         hs.delay(8)
         hs.reg(0, 0x04, 0x11)           # gate on
-        hs.delay(985248)                # one second, PAL
+        hs.delay(1000000)               # one second
         hs.reg(0, 0x04, 0x10)           # gate off
         hs.flush()
 """
@@ -66,6 +66,10 @@ BLOCK = 512
 RING = 0x2000          # device ring buffer size, 0x2000-0x3FFF
 TIMEOUT = 1000
 
+# Delays and SIDs both run at 1 MHz (12 MHz crystal / 12), whatever the C64
+# standard. Use DEVICE_CLOCK for pitch and time. The C64 clocks are only for
+# converting the frequencies and delays of a C64 tune. See protocol.md 22.
+DEVICE_CLOCK = 1000000
 PAL_CLOCK = 985248
 NTSC_CLOCK = 1022730
 PAL_FRAME = 19656          # cycles per single-speed frame
@@ -669,7 +673,7 @@ class HardSID4U:
         self.delay(MIN_CYCLES)
         self._wave[(chip, v)] = waveform
 
-    def note_on(self, chip, v, hz, clock=PAL_CLOCK):
+    def note_on(self, chip, v, hz, clock=DEVICE_CLOCK):
         b = VOICE_BASE[v]
         f = freq_for_hz(hz, clock)
         self.reg(chip, b + R_FREQ_LO, f & 0xFF)
@@ -741,7 +745,7 @@ class HardSID4U:
         self.flush()
 
 
-def freq_for_hz(hz, clock=PAL_CLOCK):
+def freq_for_hz(hz, clock=DEVICE_CLOCK):
     # Clamp, don't wrap: masking with 0xFFFF turned anything above ~C#7
     # into a wildly wrong low pitch instead of the highest note the chip
     # can make. Pitch bend at the top of the keyboard can cross that line.
@@ -752,8 +756,8 @@ def measure_delay_rate(hs, cycles=200000, limit=10.0, poll=0.01):
     """How long does the device ACTUALLY take to execute a known delay?
 
     Sends one block containing `cycles` of delta-delay and times how long
-    the ring takes to drain it. At the PAL clock, 200000 cycles should be
-    about 203ms. The ratio of measured to expected is the interesting
+    the ring takes to drain it. At the device clock, 200000 cycles should be
+    200ms. The ratio of measured to expected is the interesting
     number:
 
         ~0.5   MEASURED BASELINE on a healthy device (107ms for 200000
@@ -776,7 +780,7 @@ def measure_delay_rate(hs, cycles=200000, limit=10.0, poll=0.01):
     catch it: the pointers still move, the mode is still acknowledged,
     and every byte we send is still accepted.
     """
-    expected = cycles / PAL_CLOCK
+    expected = cycles / DEVICE_CLOCK
     payload = pad_even(encode_delay(cycles))
     hs._wait_room(BLOCK * 2)
     rd0, wr0, st0, free0 = hs.state()
@@ -808,7 +812,7 @@ def full_drain_time(hs, cycles=100000, limit=4.0, settle=2.0):
     Calibrated across two decades on a healthy device and it tracks the
     nominal delay almost exactly:
 
-        nominal    10ms   20ms   51ms  101ms  203ms  406ms  1000ms
+        nominal    10ms   20ms   50ms  100ms  200ms  400ms   985ms
         measured    9ms   16ms   46ms   98ms  195ms  396ms   980ms
 
     That is what makes it trustworthy where measure_delay_rate is not.
@@ -880,7 +884,7 @@ def engine_executing(hs, cycles=100000, min_fraction=0.15):
     wolf at someone mid-performance - and a false alarm here costs a power
     cycle, so the asymmetry is worth respecting.
     """
-    nominal = cycles / PAL_CLOCK
+    nominal = cycles / DEVICE_CLOCK
     # Measure up to three times and keep the LARGEST. A healthy device
     # occasionally reads near-zero because of the status-read race above;
     # a stalled one reads 1-5ms every single time. Taking the max makes a
@@ -907,7 +911,7 @@ def delta_probe(hs, poll_interval=0.05, window=2.0, verbose=False):
     reflects reality?
 
     Sends one 512-byte block of maximum-length delay pairs (128 x 0xFFFF
-    cycles ~ 8.4M cycles ~ 8.5s at PAL clock) and tracks whether the ring's
+    cycles ~ 8.4M cycles ~ 8.4s at the device clock) and tracks whether the ring's
     read pointer reaches the exact end address of THIS block within a
     short window, or stays genuinely behind it.
 
@@ -1108,9 +1112,9 @@ def _demo():
             hs.reg(c, r, v)
             hs.delay(MIN_CYCLES)
         hs.reg(c, 0x04, 0x11)
-        hs.delay(int(PAL_CLOCK * args.seconds))
+        hs.delay(int(DEVICE_CLOCK * args.seconds))
         hs.reg(c, 0x04, 0x10)
-        hs.delay(int(PAL_CLOCK * 0.4))
+        hs.delay(int(DEVICE_CLOCK * 0.4))
         hs.reg(c, 0x18, 0x00)
         hs.flush()
         hs.drain()

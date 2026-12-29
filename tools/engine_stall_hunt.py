@@ -218,8 +218,8 @@ def main():
                     # already suspect and is not the question.
                     span = 1.0 / args.rate
                     blk = build_timed(args.chip, 0, freq,
-                                      int(span * 0.6 * hs4u.PAL_CLOCK),
-                                      int(span * 0.4 * hs4u.PAL_CLOCK))
+                                      int(span * 0.6 * hs4u.DEVICE_CLOCK),
+                                      int(span * 0.4 * hs4u.DEVICE_CLOCK))
                     t = time.time()
                     while hs.state()[3] < 2 * hs4u.BLOCK:
                         if time.time() - t > 10:

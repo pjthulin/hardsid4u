@@ -20,7 +20,7 @@ uv run --with libusb1 src/hardsid4u/hs4u.py --chip 0 --hz 440
 ```
 
 ```python
-from hardsid4u import HardSID4U, PULSE, PAL_CLOCK
+from hardsid4u import HardSID4U, PULSE, DEVICE_CLOCK
 
 with HardSID4U() as hs:
     hs.init()                                  # arm the four sockets
@@ -28,7 +28,7 @@ with HardSID4U() as hs:
     hs.voice(0, 0, waveform=PULSE, attack=0, decay=9,
              sustain=12, release=8, pulse_width=0x400)
     hs.note_on(0, 0, 440)
-    hs.delay(PAL_CLOCK)                        # one second, PAL cycles
+    hs.delay(DEVICE_CLOCK)                     # one second
     hs.note_off(0, 0)
     hs.flush()
 ```
@@ -181,6 +181,10 @@ transfers are treated as out-of-band and ignored by the stream parser.
 | `0xFF` | **escape prefix** — consumes the following word. Also used as filler; see the warning above before you pad with it. |
 
 Worked example: `4c ef 1e ee` = delay `0x4C1E` = 19,486 cycles ≈ one PAL frame.
+
+**Clock:** delays and SIDs run at **1 MHz**, not at the PAL or NTSC clock. Notes
+and times are calculated with `DEVICE_CLOCK`. A C64 tune has to be converted, see
+[section 22 of the protocol notes](docs/protocol.md#22-the-device-clock-is-1-mhz).
 
 **System mode** — `ff ff 01 00` padded to 512 bytes with zeros selects
 SIDPLAY mode. This is commonly described as a "start command"; it is not. It
