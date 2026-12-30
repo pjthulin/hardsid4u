@@ -215,7 +215,8 @@ def main():
 
         # Route every ChipChannel write through the instrumented bus by
         # swapping out the module-level writer the channels call.
-        midi.write_regs_now = lambda _hs, pairs, backoff_budget=0.05: \
+        midi.write_regs_now = \
+            lambda _hs, pairs, backoff_budget=0.05, drop_if_busy=False: \
             build_and_send(bus, pairs, backoff_budget)
 
         notes = [57, 60, 64, 67, 69, 72]
