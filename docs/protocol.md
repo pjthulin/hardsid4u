@@ -633,29 +633,19 @@ format are all proven.
 
 ---
 
-## 17. The init decoded — device control registers 0x19-0x1F
+## 17. The init decoded
 
-`--no-init` is silent; captured-init + our own note sings. The init is
-mandatory, and reconstructing it generatively reproduces the capture
-**byte-for-byte** for sockets 2 and 3 (socket 1's copy in the capture is
-truncated at a 512-byte boundary, socket 0's is preceded by filler).
+This is what ACID64 sends to each socket before it plays. It has two parts:
 
-### The key insight
+1. **Reset** of the SID, up to the first `delay 40000`.
+2. **Settings for an ARMSID or FPGASID**, here to 6581. A real SID has only
+   registers 0x00-0x18 and ignores them. See `configure_sid_replacements` in the
+   source of [acid64c](https://github.com/WilfredC64/acid64c).
 
-A SID has registers 0x00-0x18. The command byte allots **32** registers per
-chip, so **0x19-0x1F are HardSID device control registers**, one set per
-socket. The init writes ASCII to them:
+The sockets play without either part. `chip_init_stream()` only sends the reset,
+so an ARMSID or FPGASID keeps its own settings.
 
-```
-reg 0x1D = 0x53   'S'
-reg 0x1E = 0x49   'I'      <- "SID": the unlock knock
-reg 0x1F = 0x44   'D'
-```
-
-Without this, the socket is never armed and every SID register write is
-silently discarded — which is exactly the silence we chased for hours.
-
-### Per-socket init sequence
+### The captured sequence
 
 Delay comes BEFORE each write. All delays in cycles.
 
@@ -664,26 +654,28 @@ for r in [01,00,08,07,0f,0e,04,05,06,0b,0c,0d,12,13,14]:
     delay 8; reg r = 0x00
 for r in [02,03,04,05,06,09,0a,0b,0c,0d,10,11,12,13,14,15,16,17,19]:
     delay 8; reg r = 0xff
-    delay 8; reg r = 0x08                  # probe / detect pattern
+    delay 8; reg r = 0x08                  # sets the test bits
 delay 50;    reg 0x1E = 0x00
-for r in <same probe list>:
+for r in <same list>:
     delay 8; reg r = 0x00
 delay 40000; reg 0x1E = 0x00               # note: chip 0's 0x1E, not this chip's
 
-delay 8; reg 0x1D = 'S'
+# --- the library stops here, the rest is ARMSID and FPGASID settings ---
+
+delay 8; reg 0x1D = 'S'                    # ARMSID: open the settings
 delay 8; reg 0x1E = 'I'
 delay 8; reg 0x1F = 'D'
 delay 1000; reg 0x1E = 0x00
 
 delay 8; reg 0x1D = 'S'
 delay 8; reg 0x1E = 'E'
-delay 8; reg 0x1F = '6'
+delay 8; reg 0x1F = '6'                    # 6581
 delay 8; reg 0x1D = 'S'
 delay 8; reg 0x1E = 'I'
 delay 8; reg 0x1F = 'D'
 delay 1000; reg 0x1E = 0x00
 
-for v in [0x8A, 0x92, 0xC0]:               # three config values
+for v in [0x8A, 0x92, 0xC0]:               # 6581 filter strength and lowest frequency, save to RAM
     delay 8; reg 0x1F = v
     delay 8; reg 0x1E = 0x45               # 'E'
     delay 1000; reg 0x1E = 0x00
@@ -693,9 +685,9 @@ delay 8; reg 0x1E = 0x00
 delay 8; reg 0x1F = 0x00
 delay 20000; reg 0x1E = 0x00
 
-delay 8; reg 0x19 = 0x80
+delay 8; reg 0x19 = 0x80                   # FPGASID: open the settings
 delay 8; reg 0x1A = 0x65
-delay 8; reg 0x1F = 0x40
+delay 8; reg 0x1F = 0x40                   # 6581
 delay 8; reg 0x19 = 0x00
 delay 8; reg 0x1A = 0x00
 ```
@@ -715,10 +707,6 @@ register/delay buffering, 512-byte framing, ring flow control and drain.
   them. The official software sends no start command at all, which suggests
   the real condition is something about the very first transfer after
   SET_CONFIGURATION that we have not isolated.
-- Meaning of the three config bytes 0x8A / 0x92 / 0xC0, and of 0x19 = 0x80 /
-  0x1A = 0x65.
-- Whether the probe pattern (0xff / 0x08 writes) is chip detection whose
-  result can be read back from the status block.
 - Player: the Network SID Device V4 protocol (spec in `docs/` of the acid64c
   source) implemented as a localhost daemon over `hs4u.py` would let ACID64
   and JSIDPlay2 drive this hardware from macOS with no 6502 emulation written
@@ -733,8 +721,8 @@ register/delay buffering, 512-byte framing, ring flow control and drain.
 On macOS the device is frequently left with no active configuration. The
 symptom is `libusb_claim_interface` failing with `LIBUSB_ERROR_NOT_FOUND` on
 the first run of a script and succeeding on the second. In the in-between
-state the interface can be claimed and data accepted, but the sockets never
-arm and nothing makes a sound.
+state the interface can be claimed and data accepted, but nothing makes a
+sound.
 
 The reference capture shows Windows issuing `SET_CONFIGURATION 1` immediately
 before the init, which is exactly what was missing.
@@ -749,29 +737,23 @@ if handle.getConfiguration() != 1:
 With that in place the **generated** init works: `hs4u.py` plays a 440 Hz
 tone with no captured bytes involved.
 
-### Theories this invalidates — and one it does NOT
+### Theories this invalidates
 
 Some hypotheses formed while chasing this were artefacts of the configuration
 state. Recorded so nobody rebuilds on them:
 
 - ~~The init must be delivered as one continuous burst without draining.~~
-- ~~Something in the capture's first 2048 bytes performs the real arming.~~
+- ~~Something in the capture's first 2048 bytes makes the sockets play.~~
 
-**But repetition IS required.** With `SET_CONFIGURATION` fixed, tested on
-hardware:
+With `SET_CONFIGURATION` fixed, repetition still seemed to be required:
 
 | init passes | result |
 |---|---|
 | 1 | **silent** |
 | 3 | **plays** |
 
-So a single pass of the 1710-byte sequence does not arm the sockets, and the
-capture's repeated passes were not merely a buffer-flush artefact. The
-minimum working count is still being narrowed; `hs4u.py` defaults to 3.
-
-This is worth understanding eventually — most likely the `'S' 'I' 'D'` knock
-needs the socket to already be in a particular state, which the first pass
-establishes and the second acts on.
+It is not. The start command was wrong, see section 20. With the right one, a
+single pass is enough.
 
 ### Minimum working sequence
 
@@ -803,12 +785,12 @@ Not a short packet. Not padded with 0xFF filler. Padded with 0x00.
 
 Our earlier hack — a 4-byte short packet plus 0xFF filler blocks — did set
 `state` bit 7, so every diagnostic reported a healthy running engine that was
-consuming data and advancing the ring pointers. But the sockets were never
-armed, so nothing made a sound. That single fact explains the entire run of
+consuming data and advancing the ring pointers. But it was never
+really started, so nothing made a sound. That single fact explains the entire run of
 contradictory results:
 
-- after ACID64 had run, the device was genuinely armed and our init sang
-- after a power cycle, it never was, and the identical init was silent
+- after ACID64 had run, the device was genuinely started and our notes sang
+- after a power cycle, it never was, and the identical bytes were silent
 - which made every A/B look non-deterministic
 
 ### Corrected minimum sequence

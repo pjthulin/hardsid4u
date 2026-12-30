@@ -11,8 +11,8 @@ that test, regardless of condition - and the one thing every trial there
 shared was sparse traffic with real idle time between events (~1.3s
 apart), unlike the heavy/dense synthetic endurance tests earlier this
 session, which ran for 6-8 minutes of continuous traffic and never failed
-once. This isolates idle time as the single variable: does a socket's
-armed state (or something else) degrade if nothing real is sent to it for
+once. This isolates idle time as the single variable: does something
+in a socket degrade if nothing real is sent to it for
 a while, independent of ring address?
 
 Setup: same as wrap_boundary_test.py - a direct line-level connection via
@@ -184,7 +184,7 @@ def main():
     dense_rate = results["dense"][1] / max(1, sum(results["dense"]))
     if idle_rate > dense_rate + 0.15:
         print("\n  idle gap fails substantially more often than dense - "
-              "supports an idle-time/de-arming-related mechanism.")
+              "supports an idle-time-related mechanism.")
     elif dense_rate > idle_rate + 0.15:
         print("\n  dense fires fail substantially more often than idle - "
               "the opposite; rapid retriggering is implicated, not idle time.")

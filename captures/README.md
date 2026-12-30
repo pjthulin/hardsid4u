@@ -6,15 +6,15 @@ my own machine, kept as the evidence the protocol notes are derived from.
 
 | File | What it shows |
 |---|---|
-| `01-acid64-playback.pcapng` | ACID64 Player Pro playing a SID tune. Confirms the whole command format. Began mid-session, so the device was already armed. |
+| `01-acid64-playback.pcapng` | ACID64 Player Pro playing a SID tune. Confirms the whole command format. Began mid-session, so the device was already started. |
 | `02-acid64-cold-start.pcapng` | ACID64 driving a freshly power-cycled device. Contains the real start command. This is the one that solved it. |
-| `03-our-script-before-after-power-cycle.pcapng` | Our own script run twice while the device was still armed by ACID64 (it worked), then once after a power cycle (it did not). Makes the failure mode visible. |
+| `03-our-script-before-after-power-cycle.pcapng` | Our own script run twice while the device was still running from ACID64 (it worked), then once after a power cycle (it did not). Makes the failure mode visible. |
 | `hs4u_capture_writes.bin` | Every byte written to EP 0x02 in capture 01, concatenated. |
 | `hs4u_capture_writes.json` | Transfer boundaries and timestamps for the above. |
 
 The `.bin` is no longer needed by the library — the init is generated — but it
-is retained so `hs4u.py --verify` can prove the generated init is
-byte-identical to what the official software sends.
+is retained so `hs4u.py --verify` can prove the generated reset is
+byte-identical to the one in the capture.
 
 ## Reading them
 
