@@ -29,7 +29,6 @@ while the device silently plays nothing.
 | `bend_flood_test.py` | Instrumented note+pitch-bend flood with full per-write bookkeeping. |
 | `midi_stress_via_coremidi.py` | Drives the real `midi.py` through a real CoreMIDI connection, as a DAW would. |
 | `pointer_slip_test.py` | Tracks predicted vs actual ring write pointer; finds the ~0.1% `+512` miscount. |
-| `dearm_signature_test.py` | Whether a de-armed socket reproduces the hanging-note symptom, plus status-block diffing. |
 | `stuck_note_diagnosis.py` | Fast repro and in-place recovery ladder for a stuck note. |
 | `engine_health_probe.py` | Endurance run driving `midi.py` with raw MIDI, including panic bursts. |
 

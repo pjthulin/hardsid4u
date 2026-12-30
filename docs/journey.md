@@ -87,7 +87,7 @@ filler blocks, alternated until `status[0x1E]` bit 7 came up.
 It worked, in the sense that bit 7 set, the device consumed data, and the ring
 pointers advanced. Every diagnostic reported a healthy running engine.
 
-The sockets were never armed. The instrument said green while the thing under
+The device was never really started. The instrument said green while the thing under
 test was dead.
 
 This produced a run of contradictory results that consumed most of the
@@ -96,7 +96,7 @@ on whether they came from a file or a generator. Pass counts appeared to
 matter, then not. A prefix in the capture appeared essential, then was shown
 to contain no command the generated version lacked. Each explanation fitted
 the data and each was wrong, because the real variable — whether the device
-had been armed by a previous run of the vendor software — was invisible.
+had been started by a previous run of the vendor software — was invisible.
 
 ## Phase 5 — capture
 
@@ -118,7 +118,7 @@ magic bytes right and the framing wrong the whole time.
 
 A third capture, of our own script before and after a power cycle, made the
 trap visible: the runs that sang sent no start command at all, because ACID64
-had already armed the device.
+had already started the device.
 
 ## What generalises
 
@@ -186,7 +186,7 @@ register map (waveform/ADSR/pulse-width per voice; filter/volume per chip —
 shared across all notes on a channel, a hardware constraint, not a design
 choice), and drives everything through the same immediate-block write path
 the transport probe validated. It never touches `hs4u.py`'s buffered
-`flush()`, which stays reserved for one-time socket arming and the
+`flush()`, which stays reserved for the one-time SID reset and the
 still-unbuilt SID-file player.
 
 Confirmed live from Ableton Live: notes, CC (filter sweep), and pitch bend
@@ -303,7 +303,7 @@ Pitch bend is the only gesture that turns a handful of writes per second into
 hundreds, so the obvious suspect was load. That died quickly. A standalone
 repro pushing the identical register traffic — held notes plus a hard wheel
 sweep at 300 messages/second — ran 64,026 writes and 32 MB across four minutes
-with all four sockets armed: zero USB errors, zero short writes, the ring never
+with all four sockets in use: zero USB errors, zero short writes, the ring never
 above one block of 8192. Driving the *real* `midi.py` through a real CoreMIDI
 connection, 90,000 bend messages, was just as clean. The 8.5-second delay wall
 the health probe injects turned out not to block anything either — `free` never
@@ -519,7 +519,7 @@ cycles. Calibrate the instrument, then calibrate it again.
 
 With a real detector, each experiment killed something:
 
-- **Recovery, entirely.** Re-arm, mode bounces, `setConfiguration`, USB
+- **Recovery, entirely.** `init()`, mode bounces, `setConfiguration`, USB
   `resetDevice` — all left it at 4ms. And ACID64 itself cannot play on a
   stalled device. The wedge is device-level and the power switch is the only
   path.

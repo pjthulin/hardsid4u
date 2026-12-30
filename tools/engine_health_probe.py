@@ -8,7 +8,7 @@ is state[0x1E] bit 7 ("running") a stale flag that no longer reflects
 reality? hs.state() alone can't tell you this - it only reports ring
 pointers and a status bit the device sets, not whether the engine is truly
 consuming content according to the encoded timing. Every recovery attempt
-built into midi.py so far (panic, re-arm) reads that same bit as "healthy"
+built into midi.py so far (panic, init()) reads that same bit as "healthy"
 right up to the failures it couldn't fix - the same "green diagnostic that
 lied" trap documented in docs/journey.md's Phase 4, one level up the stack.
 

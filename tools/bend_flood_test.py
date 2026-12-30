@@ -29,10 +29,8 @@ Two hypotheses this is built to separate:
          (a command byte with bits 5-6 set can only come from a byte we
          only ever send as data),
        * hanging notes (stray gate-on writes with no matching gate-off),
-       * permanent silence curable only by a power cycle (a stray write
-         to register 0x1D/0x1E/0x1F DE-ARMS the socket - see
-         docs/protocol.md section 17 - after which every register write is
-         silently discarded).
+       * permanent silence curable only by a power cycle (a stray command
+         that stops the engine).
      Signature: an exception or short write logged at the moment of
      failure, and/or `used` growing because the device is now executing
      garbage delay commands.
@@ -150,16 +148,15 @@ def main():
     ap.add_argument("--chips", default="0",
                      help="comma-separated chip indices 0-3 to actually PLAY "
                           "(default 0)")
-    ap.add_argument("--arm", default=None,
-                     help="comma-separated chip indices to ARM, if different "
+    ap.add_argument("--init-chips", default=None,
+                     help="comma-separated chip indices to set up, if different "
                           "from --chips. THE DECISIVE TEST for H2 is "
-                          "'--arm 0,1,2,3 --chips 0': every socket listening, "
-                          "but not one byte deliberately addressed to 1-3. A "
-                          "de-armed socket discards register writes silently "
-                          "(protocol.md 17), so with only socket 0 armed a "
-                          "misaligned stream CANNOT produce audible ghosts - "
-                          "the absence of them proves nothing. Arm all four "
-                          "and any sound from sockets 2-4 is proof: their "
+                          "'--init-chips 0,1,2,3 --chips 0': every volume up, "
+                          "but not one note deliberately addressed to 1-3. A "
+                          "socket at volume 0 is silent, so with only socket 0 "
+                          "set up a misaligned stream may not produce audible "
+                          "ghosts - the absence of them proves nothing. Set up "
+                          "all four and any sound from sockets 2-4 is proof: their "
                           "command bytes have bits 5-6 set, which this "
                           "program only ever emits as DATA.")
     ap.add_argument("--bend-rate", type=float, default=300.0,
@@ -176,16 +173,17 @@ def main():
     args = ap.parse_args()
 
     chips = tuple(int(x) for x in args.chips.split(","))
-    armed = tuple(int(x) for x in args.arm.split(",")) if args.arm else chips
-    if not set(chips) <= set(armed):
-        print("--chips must be a subset of --arm")
+    ready = (tuple(int(x) for x in args.init_chips.split(","))
+             if args.init_chips else chips)
+    if not set(chips) <= set(ready):
+        print("--chips must be a subset of --init-chips")
         sys.exit(1)
     print(f"hs4u.py v{hs4u.VERSION}")
-    print(f"armed={list(armed)}  played={list(chips)}  "
+    print(f"ready={list(ready)}  played={list(chips)}  "
           f"bend={args.bend_rate:.0f}/s  notes={args.note_rate:.0f}/s  "
           f"for {args.minutes:.0f} min")
-    if set(armed) != set(chips):
-        silent = sorted(set(armed) - set(chips))
+    if set(ready) != set(chips):
+        silent = sorted(set(ready) - set(chips))
         print(f"LISTEN ESPECIALLY to socket(s) {[c + 1 for c in silent]} - "
               f"this program addresses ZERO bytes to them.")
         print("Any sound at all from them is proof of stream misalignment.")
@@ -194,15 +192,14 @@ def main():
     hs = hs4u.HardSID4U(verbose=False)
     hs.open()
     try:
-        hs.init(chips=armed)
-        # Every ARMED socket needs its master volume (0x18) pushed once, or
-        # a ghost note on it would be inaudible and the test would come
+        hs.init(chips=ready)
+        # Each of these sockets needs its master volume (0x18) pushed once,
+        # or a ghost note on it would be inaudible and the test would come
         # back falsely negative: hs.init() deliberately never writes 0x18,
-        # so an armed-but-untouched socket sits at volume 0. This is the
-        # only traffic the non-played sockets ever receive - four register
-        # writes, before the flood starts, all with command bytes we emit
-        # deliberately.
-        for c in armed:
+        # so an untouched socket sits at volume 0. This is the only traffic
+        # the non-played sockets ever receive - four register writes, before
+        # the flood starts, all with command bytes we emit deliberately.
+        for c in ready:
             if c not in chips:
                 midi.ChipChannel(hs, c, bend_range=args.bend_range)
         channels = []
@@ -301,7 +298,7 @@ def main():
                   "  addressed.")
     finally:
         try:
-            for c in armed:
+            for c in ready:
                 pairs = [(c, r, 0) for r in range(0x19)]
                 hs.h.bulkWrite(hs4u.EP_OUT, midi._build_block(pairs),
                                timeout=hs4u.TIMEOUT)

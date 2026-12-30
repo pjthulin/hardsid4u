@@ -13,7 +13,7 @@ never uses hs4u.py's buffered, delay-scheduled flush()/HardSID4U.reg() —
 that path is for pre-scheduled playback (SID-file style), and mixing it
 with real-time events would reintroduce the ring-backlog risk the probes
 were built to rule out. flush()/init() are only used once at startup to
-arm the sockets.
+reset the SIDs.
 
 Voice model
 -----------
@@ -54,10 +54,10 @@ Terminal keys
     X   SID-LEVEL hard reset (TEST bit + zeroed envelopes). The only rung
         that separates a wedged SID chip from a deaf HardSID.
     V   restore volume/filter only
-    A   re-arm the sockets (no engine reset)
-    R   full recovery (engine reset + re-arm), then auto-dumps again so
+    A   reset the SIDs with init() (no engine reset)
+    R   full recovery (engine reset + init()), then auto-dumps again so
         the recovery's own writes are on the record
-    SPACE  panic: silence everything and re-arm
+    SPACE  panic: silence everything and reset the SIDs
 
 Usage
 -----
@@ -315,10 +315,8 @@ def write_regs_now(hs, pairs, backoff_budget=0.05, drop_if_busy=False):
     beats a stalled performance. That trade is wrong. A late note is a
     blemish; a write into a full ring desynchronises the device's 16-bit
     command stream, after which our DATA bytes are executed as COMMAND
-    bytes - which can hit registers 0x1D/0x1E/0x1F and DE-ARM a socket, at
-    which point every subsequent register write is silently discarded and
-    only a device reset brings it back. That is the "only a power cycle
-    fixes it" failure. So now we never write without room:
+    bytes - which can write to any register of any socket, or stop the
+    engine. So now we never write without room:
 
         drop_if_busy=True   (bend/CC - a stale controller value is
                              inaudible)  -> return False
@@ -370,7 +368,7 @@ def write_regs_now(hs, pairs, backoff_budget=0.05, drop_if_busy=False):
             # number of bytes on the wire. If that count is odd the
             # device's word stream is permanently misaligned. Never
             # swallow this - it is a candidate explanation for every
-            # unexplained ghost note and de-armed socket in this project.
+            # unexplained ghost note and silence in this project.
             if _FORENSICS:
                 _FORENSICS.record("x", f"bulkWrite raised "
                                        f"{type(e).__name__}: {e}  "
@@ -674,7 +672,7 @@ class MidiToSid:
     def __init__(self, hs, bend_range=2.0, verbose=False, enabled_chips=(0, 1, 2, 3)):
         self.hs = hs
         self.verbose = verbose
-        # Disabled chips get a ChipChannel of None: no startup arming, no
+        # Disabled chips get a ChipChannel of None: no startup reset, no
         # dispatch, no hard_panic writes - zero bytes reach them, ever.
         # Built for isolating a suspect chip during hardware testing (see
         # project memory / docs/journey.md) without editing code each time.
@@ -732,12 +730,11 @@ class MidiToSid:
         """Full device recovery without touching the power switch.
 
         hard_panic() zeroes registers, which only helps if the device is
-        still executing our stream correctly. When it isn't - a de-armed
-        socket, or a command stream that has drifted off its word boundary
-        - no sequence of register writes can help, because the device
-        isn't reading them as register writes any more. The only thing
-        that can is resetting the engine, which discards the ring and
-        resets its pointers.
+        still executing our stream correctly. When it isn't - a command
+        stream that has drifted off its word boundary - no sequence of
+        register writes can help, because the device isn't reading them
+        as register writes any more. The only thing that can is resetting
+        the engine, which discards the ring and resets its pointers.
 
         Note what this fixes about the old code: hard_panic() called
         start_engine() only when running() was False, so on a device that
@@ -772,13 +769,13 @@ class MidiToSid:
                         return False
                 else:
                     print("    [recover] engine is fine; not touching the "
-                          "mode. Re-arming only.")
-            print(f"    [recover] re-arming socket(s) "
+                          "mode. Resetting the SIDs only.")
+            print(f"    [recover] resetting the SIDs in socket(s) "
                   f"{sorted(self.enabled_chips)}...")
             try:
                 self.hs.init(chips=tuple(sorted(self.enabled_chips)))
             except Exception as e:
-                print(f"    [recover] re-arm FAILED: {e}")
+                print(f"    [recover] reset FAILED: {e}")
                 return False
             for ch in self.channels:
                 if ch is None:
@@ -927,18 +924,15 @@ class MidiToSid:
                 print("  [PANIC] engine not running - escalating to reset")
                 return self.recover(reset_engine=True)
 
-            # Re-arm every socket. A de-armed socket silently discards
-            # every register write (see docs/protocol.md section 17) -
-            # which looks exactly like "ring/engine report perfectly
-            # healthy, but not even this zero-sweep produced a click."
+            # Reset the SIDs in every socket.
             # Uses hs4u.py's own buffered init() (paced, ring-space-
             # checked), not the real-time path - this is a recovery
             # action, not a performance event, so a few hundred ms is an
             # acceptable cost for actually being reliable.
             # NB: chip_init_stream() touches 0x15-0x17 as part of its
-            # probe sequence, so this must run BEFORE the globals restore
+            # reset, so this must run BEFORE the globals restore
             # below.
-            print(f"  [PANIC] re-arming socket(s) "
+            print(f"  [PANIC] resetting the SIDs in socket(s) "
                   f"{sorted(self.enabled_chips)}...")
             self.hs.init(chips=tuple(sorted(self.enabled_chips)))
 
@@ -946,7 +940,7 @@ class MidiToSid:
                 if ch is None:
                     continue
                 ch._write_chip_globals()  # the zero-sweep (and the
-                                           # re-arm's own probe sequence)
+                                           # init()'s own reset)
                                            # also hit 0x15-0x18; restore
                                            # volume/filter
             return True
@@ -1024,7 +1018,7 @@ class MidiToSid:
         "which layer is broken", and each layer has a different fix:
 
             V then T sounds -> master volume (0x18) was lost
-            A then T sounds -> the sockets were de-armed
+            A then T sounds -> the SIDs needed a reset
             R then T sounds -> the engine or ring was wedged
             none of them, state 0x0081 -> something else entirely
             state 0x0001 -> the engine was stopped; power cycle
@@ -1108,8 +1102,8 @@ def watchdog_loop(hs, dispatcher, stop_event, outdir, interval=0.05,
                         read as the engine toggle. The bytes are in the
                         dump.
         state 0x0081 -> the engine is still running and the silence has
-                        another cause entirely (de-armed sockets, master
-                        volume, a wedged ring). Completely different bug.
+                        another cause entirely (master volume, a wedged
+                        ring). Completely different bug.
     """
     was_running = True
     stalled_since = None
@@ -1229,7 +1223,7 @@ def health_monitor_loop(hs, dispatcher, stop_event, interval=45.0):
         with _IO_LOCK:
             retest = hs4u.delta_probe(hs)
         if retest["honored"]:
-            print("    RECOVERY WORKED - hard_panic()'s re-arm fixed the "
+            print("    RECOVERY WORKED - hard_panic()'s reset fixed the "
                   "delta-timing failure. This is the first confirmation "
                   "either way; worth remembering.")
         else:
@@ -1257,7 +1251,7 @@ def main():
     ap.add_argument("--chips", default="1,2,3,4",
                      help="comma-separated channel/socket numbers (1-4) to "
                           "enable; any not listed get ZERO writes ever, "
-                          "including startup arming and panic (default: "
+                          "including startup reset and panic (default: "
                           "all 4). For isolating a suspect chip during "
                           "hardware testing, e.g. --chips 1,2")
     ap.add_argument("--trace-io", action="store_true",
@@ -1331,7 +1325,7 @@ def main():
     monitor_stop = threading.Event()
     old_termios = None
     try:
-        print(f"[init] arming socket(s) {list(enabled_channels)}...")
+        print(f"[init] resetting the SIDs in socket(s) {list(enabled_channels)}...")
         hs.init(chips=enabled_chips)
 
         dispatcher = MidiToSid(hs, bend_range=args.bend_range,
@@ -1383,9 +1377,9 @@ def main():
             print("             ^ the key rung: if this silences a hanging")
             print("               note, the chip was wedged, not the device")
             print("         V = restore volume/filter only, then test tone")
-            print("         A = re-arm sockets (no engine reset), then test")
+            print("         A = reset the SIDs (no engine reset), then test")
             print("         R = full recovery, then auto-dumps again")
-            print("       SPACE = panic (silence + re-arm)")
+            print("       SPACE = panic (silence + reset the SIDs)")
             print("       Ctrl+C to stop.")
         else:
             print("       Ctrl+C to stop. (stdin isn't a terminal - "
@@ -1432,10 +1426,10 @@ def main():
                                 print(f"    {e}")
                     dispatcher.test_tone()
                 elif key in ("a", "A"):
-                    # Rung 2: re-arm the sockets, no engine reset.
-                    print("\n[A] re-arming sockets (no engine reset)")
+                    # Rung 2: reset the SIDs, no engine reset.
+                    print("\n[A] resetting the SIDs (no engine reset)")
                     if _FORENSICS:
-                        _FORENSICS.record("e", "LADDER: A (re-arm)")
+                        _FORENSICS.record("e", "LADDER: A (SID reset)")
                     dispatcher.recover(reset_engine=False)
                     dispatcher.test_tone()
                 elif key in ("r", "R"):
@@ -1445,7 +1439,7 @@ def main():
                     # that has drifted off its 16-bit word boundary, and
                     # the one thing the old panic never attempted because
                     # it gated start_engine() on running() being False.
-                    print("\n[R] full recovery: engine reset + re-arm")
+                    print("\n[R] full recovery: engine reset + SID reset")
                     if _FORENSICS:
                         _FORENSICS.record("e", "LADDER: R (engine reset)")
                     dispatcher.recover(reset_engine=True)

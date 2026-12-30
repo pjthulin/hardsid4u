@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 stuck_note_diagnosis.py - fast, tight reproduction + in-place recovery
-investigation for the "note gets stuck immediately after arming" finding.
+investigation for the "note gets stuck immediately after init()" finding.
 
 HISTORY - read before trusting old results from this script: its first
 two runs appeared to show a catastrophic "silence after note 1, immune to
@@ -10,15 +10,15 @@ conclusion was an artifact of this script's own bug: the ATTEMPT-2
 zero-sweep wrote 0x18 (master volume) = 0 and nothing afterwards restored
 it (hs.init() deliberately never touches 0x18; note_on() doesn't either),
 so the final confirmation note was guaranteed silent on perfectly healthy
-hardware. Fixed by restoring chip globals after the sweep and after the
-re-arm. The related live "stuck note" detections in
+hardware. Fixed by restoring chip globals after the sweep and after
+init(). The related live "stuck note" detections in
 pointer_audio_correlation_test.py were also suspect (uncompensated audio
 input latency). Whether any real stuck-note failure mode exists at all is
 an OPEN question this script - now fixed - exists to answer.
 
 This fires one note (~1.5s), then tries several in-place recovery actions
 in sequence - repeating the same note-off, a full chip zero-sweep, a full
-re-arm - printing device state at every step, ending with a fresh note to
+init() - printing device state at every step, ending with a fresh note to
 confirm normal playback. Meant to be run interactively while listening to
 the analog output; the script prints clearly when to listen. On healthy
 hardware EVERY "listen" point after step 0 should be silent except the
@@ -70,7 +70,7 @@ def main():
     hs.open()
     ch = None
     try:
-        print(f"\n=== ARM chip {args.chip} ===")
+        print(f"\n=== INIT chip {args.chip} ===")
         hs.init(chips=(args.chip,))
         show_state(hs, "after init")
 
@@ -130,11 +130,11 @@ def main():
         time.sleep(args.wait)
         show_state(hs, "after wait")
 
-        print("\n=== ATTEMPT 3: full re-arm (hs.init() again, no power "
+        print("\n=== ATTEMPT 3: hs.init() again (no power "
               "cycle) ===")
         hs.init(chips=(args.chip,))
-        show_state(hs, "after re-arm")
-        ch._write_chip_globals()  # init's probe sequence writes 0x15-0x17
+        show_state(hs, "after init")
+        ch._write_chip_globals()  # init's reset writes 0x15-0x17
                                    # and never restores 0x18 - same trap
         show_state(hs, "after globals restore")
         print(f">>> LISTEN NOW for {args.wait}s - did that fix it? <<<")

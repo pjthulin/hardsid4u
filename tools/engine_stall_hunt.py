@@ -33,7 +33,7 @@ power cycle - it survives all of these):
     host-side state, and no software sequence - not ours, not the
     vendor's - recovers it.
 
-    hs.init() re-arm                    still 4ms
+    hs.init()                           still 4ms
     system-mode bounce 0->1 and 2->1    still 4ms, and the mode never
                                         actually changed - state stayed
                                         0x0081 even when mode 0 was set,

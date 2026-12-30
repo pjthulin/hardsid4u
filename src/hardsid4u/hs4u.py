@@ -22,7 +22,6 @@ Word format Two bytes, DATA FIRST then COMMAND:
                                 by hand. See protocol.md 4b.
 
 Registers   0x00-0x18 are the SID's own registers.
-            0x19-0x1F are HardSID DEVICE control registers, per socket.
 
 Ring        8192 bytes of device address space, 0x2000-0x3FFF.
                 rd = status[0x1A], wr = status[0x1C]
@@ -33,16 +32,13 @@ Ring        8192 bytes of device address space, 0x2000-0x3FFF.
             is the only healthy value. Bit 7 is not "engine running" -
             that reading cost this project weeks. See protocol.md 4b.
 
-Init        Each socket must be armed before it will make a sound. The
-            sequence writes ASCII 'S','I','D' to device registers 0x1D/0x1E/
-            0x1F, then 'S','E','6', then three config values, then sets up
-            0x19/0x1A/0x1F. Without it every register write is silently
-            ignored - the SIDs stay dark.
+Init        Resets the SIDs in all sockets. The sockets also play without
+            it.
 
 Usage
 -----
     with HardSID4U() as hs:
-        hs.init()                       # arm all four sockets
+        hs.init()                       # reset the SIDs in all four sockets
         hs.reg(0, 0x18, 0x0F)           # volume
         hs.delay(8)
         hs.reg(0, 0x04, 0x11)           # gate on
@@ -218,8 +214,8 @@ def encode_delay(cycles):
 
 
 def chip_init_stream(chip):
-    """Arm one socket. Byte-for-byte identical to what ACID64 sends
-    (verified exactly for sockets 2 and 3 in the reference capture)."""
+    """Reset the SID in one socket. Byte-for-byte identical to the reset in
+    the reference capture."""
     s = b""
     for r in _ZERO_REGS:
         s += encode_delay(8) + encode_reg(chip, r, 0x00)
@@ -231,36 +227,6 @@ def chip_init_stream(chip):
         s += encode_delay(8) + encode_reg(chip, r, 0x00)
     s += encode_delay(40000) + encode_reg(0, 0x1E, 0x00)
 
-    # 'S' 'I' 'D' - the unlock knock
-    s += encode_delay(8) + encode_reg(chip, 0x1D, 0x53)
-    s += encode_delay(8) + encode_reg(chip, 0x1E, 0x49)
-    s += encode_delay(8) + encode_reg(chip, 0x1F, 0x44)
-    s += encode_delay(1000) + encode_reg(chip, 0x1E, 0x00)
-
-    # 'S' 'E' '6' then 'S' 'I' 'D' again
-    s += encode_delay(8) + encode_reg(chip, 0x1D, 0x53)
-    s += encode_delay(8) + encode_reg(chip, 0x1E, 0x45)
-    s += encode_delay(8) + encode_reg(chip, 0x1F, 0x36)
-    s += encode_delay(8) + encode_reg(chip, 0x1D, 0x53)
-    s += encode_delay(8) + encode_reg(chip, 0x1E, 0x49)
-    s += encode_delay(8) + encode_reg(chip, 0x1F, 0x44)
-    s += encode_delay(1000) + encode_reg(chip, 0x1E, 0x00)
-
-    for v in (0x8A, 0x92, 0xC0):
-        s += encode_delay(8) + encode_reg(chip, 0x1F, v)
-        s += encode_delay(8) + encode_reg(chip, 0x1E, 0x45)
-        s += encode_delay(1000) + encode_reg(chip, 0x1E, 0x00)
-
-    s += encode_delay(8) + encode_reg(chip, 0x1D, 0x00)
-    s += encode_delay(8) + encode_reg(chip, 0x1E, 0x00)
-    s += encode_delay(8) + encode_reg(chip, 0x1F, 0x00)
-    s += encode_delay(20000) + encode_reg(chip, 0x1E, 0x00)
-
-    s += encode_delay(8) + encode_reg(chip, 0x19, 0x80)
-    s += encode_delay(8) + encode_reg(chip, 0x1A, 0x65)
-    s += encode_delay(8) + encode_reg(chip, 0x1F, 0x40)
-    s += encode_delay(8) + encode_reg(chip, 0x19, 0x00)
-    s += encode_delay(8) + encode_reg(chip, 0x1A, 0x00)
     return s
 
 
@@ -323,7 +289,7 @@ class HardSID4U:
             raise RuntimeError("HardSID 4U not found - powered on? switch to ON?")
 
         # SET_CONFIGURATION acts as a device RESET, and the device needs that
-        # reset before its sockets can be armed. Issue it UNCONDITIONALLY.
+        # reset before it plays. Issue it UNCONDITIONALLY.
         #
         # Do not guard it with `if getConfiguration() != 1` - after the first
         # run the configuration is already 1, the reset is skipped, the device
@@ -444,7 +410,7 @@ class HardSID4U:
         But the real answer to this failure is not recovering from it - it
         is pad_even(), which stops us causing it.
 
-        Does NOT re-arm the sockets; callers must follow with init() and
+        Does NOT reset the SIDs; callers must follow with init() and
         restore anything init() does not (notably 0x18, master volume).
         """
         for n in range(attempts):
@@ -532,10 +498,8 @@ class HardSID4U:
         been observed to help. It is kept as a last resort, not as the
         plan.
 
-        Does NOT re-arm the sockets: a de-armed socket discards every
-        register write until the 'S','I','D' knock is re-sent, so callers
-        must follow this with init(), and then restore anything init()
-        does not (notably 0x18, master volume).
+        Does NOT reset the SIDs: callers must follow this with init(), and
+        then restore anything init() does not (notably 0x18, master volume).
         """
         # force=True: never trust the mode field here. See recover_mode().
         if self.recover_mode(force=True):
@@ -694,20 +658,10 @@ class HardSID4U:
         self.delay(MIN_CYCLES)
 
     def init(self, chips=(0, 1, 2, 3), passes=1, warmup=0):
-        """Arm the sockets. Without this, register writes make no sound.
+        """Reset the SIDs in the sockets.
 
-        Structure matters, not just content. The reference capture sends:
-
-            socket0, socket0, socket0, socket0(partial),   <- the "prefix"
-            socket0, socket1, socket2, socket3, settle      <- the clean pass
-
-        i.e. socket 0 is armed several times CONSECUTIVELY before any other
-        socket is touched. Interleaving instead (0,1,2,3,0,1,2,3) does not
-        work, which is why simply raising `passes` never helped.
-
-        The 0:2048 prefix contains no command/data pair that the clean pass
-        does not also contain - only filler - so repetition and ordering are
-        the operative difference, not content.
+        `passes` and `warmup` repeat the reset, as in the reference capture.
+        One pass is enough, see protocol.md 20.
         """
         if not self.running():
             print("  WARNING: engine not running (state bit 7 clear) - the")
@@ -726,9 +680,8 @@ class HardSID4U:
     def init_from_capture(self, path=None, start=0, end=4096):
         """Replay a slice of the reference capture's init verbatim.
 
-        The full 0:4096 slice is known to work. The clean generated init is
-        byte-identical to the 2048:3758 slice, yet fails - so something in
-        the 0:2048 prefix is doing the real arming. Use start/end to bisect.
+        This is what ACID64 sent: the reset of the SIDs, followed by settings
+        that switch an ARMSID or FPGASID to 6581. See protocol.md 17.
         """
         path = path or _default_capture()
         data = open(path, "rb").read()[start:end]
@@ -1015,7 +968,7 @@ def dump_status(repeat=3, interval=0.3):
 
 
 def verify_init(path=None):
-    """Prove the generated init is byte-identical to the reference capture.
+    """Prove the generated reset is byte-identical to the reference capture.
 
     If this fails, the copy of hs4u.py or of the capture on this machine is
     not the one the analysis was done against, and every A/B result comparing
@@ -1023,22 +976,19 @@ def verify_init(path=None):
     """
     import hashlib
     path = path or _default_capture()
-    gen = b"".join(chip_init_stream(c) for c in range(4))
-    gen += encode_delay(40000) + encode_reg(0, 0x1E, 0x00)
-    print(f"generated init : {len(gen)} bytes  sha256={hashlib.sha256(gen).hexdigest()[:16]}")
     try:
         cap = open(path, "rb").read()
     except OSError as e:
         print(f"capture file   : MISSING at {path}\n                 ({e})")
         return False
     print(f"capture file   : {len(cap)} bytes  sha256={hashlib.sha256(cap).hexdigest()[:16]}")
+    ok = True
     for c in range(4):
-        blk = chip_init_stream(c)
-        print(f"  socket {c} block present in capture: {blk in cap}")
-    at = cap.find(gen)
-    print(f"  full generated init found in capture at offset: {at}")
-    if at == 2048:
-        print("  OK - matches the reference analysis exactly")
+        found = chip_init_stream(c) in cap
+        ok = ok and found
+        print(f"  socket {c} reset present in capture: {found}")
+    if ok:
+        print("  OK - matches the reference capture")
         return True
     print("  MISMATCH - this is why the A/B comparison is confusing")
     return False
@@ -1054,8 +1004,8 @@ def _demo():
     ap.add_argument("--init-passes", type=int, default=1,
                     help="full passes over all sockets (default 1)")
     ap.add_argument("--warmup", type=int, default=0,
-                    help="consecutive arming attempts on the first socket "
-                         "before the full pass (default 4, as in the capture)")
+                    help="extra resets of the first socket before the full "
+                         "pass (default 0)")
     ap.add_argument("--captured-init", action="store_true",
                     help="replay the reference capture's init verbatim "
                          "instead of generating it (A/B control)")
